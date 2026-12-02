@@ -15109,6 +15109,121 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
       window.addEventListener("resize", syncConstantMarqueeSpeed);
       setTimeout(syncConstantMarqueeSpeed, 150);
     })();
+    // ================= SEARCHABLE FEATURED HERO BANNER IN THEME & LOGO =================
+    (function () {
+      function injectHeroBannerSearch() {
+        const tabSettings = document.getElementById("tab-settings");
+        if (!tabSettings || document.getElementById("heroBannerSearchInput")) return;
+
+        // Find the Featured Hero Banner <select> inside Theme & Logo tab
+        const heroSelect = Array.from(tabSettings.querySelectorAll("select")).find(sel => {
+          const prevText = (sel.previousElementSibling?.textContent || sel.parentElement?.textContent || "").toLowerCase();
+          return prevText.includes("featured hero banner") || sel.id.toLowerCase().includes("hero");
+        });
+        if (!heroSelect) return;
+
+        const wrap = document.createElement("div");
+        wrap.className = "mb-2 relative";
+        wrap.innerHTML = `
+          <div class="relative">
+            <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+            <input type="text" id="heroBannerSearchInput" placeholder="Search movie / series for Hero Banner..."
+              class="w-full bg-[#0e0e14] border border-gray-700 focus:border-red-500 rounded-lg pl-8 pr-8 py-2 text-xs text-white outline-none transition">
+            <button type="button" id="clearHeroBannerSearchBtn" title="Clear search"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs cursor-pointer">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div id="heroBannerMatchCount" class="text-[10px] text-gray-400 mt-1 hidden"></div>
+        `;
+
+        heroSelect.parentNode.insertBefore(wrap, heroSelect);
+
+        const searchInput = document.getElementById("heroBannerSearchInput");
+        const clearBtn = document.getElementById("clearHeroBannerSearchBtn");
+        const countLabel = document.getElementById("heroBannerMatchCount");
+
+        let allOptionsCache = [];
+
+        function captureOriginalOptions() {
+          if (heroSelect.options.length > 0) {
+            allOptionsCache = Array.from(heroSelect.options).map(opt => ({
+              value: opt.value,
+              text: opt.textContent
+            }));
+          }
+        }
+
+        function filterHeroOptions() {
+          if (allOptionsCache.length === 0) captureOriginalOptions();
+          const q = searchInput.value.trim().toLowerCase();
+          const currentSelected = heroSelect.value;
+
+          clearBtn.classList.toggle("hidden", !q);
+
+          const filtered = q
+            ? allOptionsCache.filter(o => o.text.toLowerCase().includes(q) || o.value === "none")
+            : allOptionsCache;
+
+          heroSelect.innerHTML = filtered.map(o =>
+            `<option value="${String(o.value).replace(/"/g, "&quot;")}">${o.text}</option>`
+          ).join("");
+
+          if (filtered.some(o => o.value === currentSelected)) {
+            heroSelect.value = currentSelected;
+          } else if (filtered.length > 0) {
+            // Auto-select first matching movie when searching
+            const firstMovie = filtered.find(o => o.value !== "none") || filtered[0];
+            heroSelect.value = firstMovie.value;
+          }
+
+          if (q) {
+            const matchCount = filtered.filter(o => o.value !== "none").length;
+            countLabel.textContent = `${matchCount} match${matchCount === 1 ? "" : "es"} found`;
+            countLabel.classList.remove("hidden");
+          } else {
+            countLabel.classList.add("hidden");
+          }
+        }
+
+        searchInput.addEventListener("input", filterHeroOptions);
+        clearBtn.addEventListener("click", () => {
+          searchInput.value = "";
+          filterHeroOptions();
+          searchInput.focus();
+        });
+
+        // Refresh cache whenever options list is repopulated dynamically
+        const observer = new MutationObserver(() => {
+          if (!searchInput.value.trim()) {
+            captureOriginalOptions();
+          }
+        });
+        observer.observe(heroSelect, { childList: true });
+
+        captureOriginalOptions();
+      }
+
+      if (typeof openAdminModal === "function") {
+        const origOpen = openAdminModal;
+        openAdminModal = function () {
+          const res = origOpen.apply(this, arguments);
+          setTimeout(injectHeroBannerSearch, 30);
+          return res;
+        };
+      }
+
+      if (typeof switchAdminTab === "function") {
+        const origSwitch = switchAdminTab;
+        switchAdminTab = function (tabName) {
+          const res = origSwitch.apply(this, arguments);
+          if (tabName === "settings") setTimeout(injectHeroBannerSearch, 20);
+          return res;
+        };
+      }
+
+      setTimeout(injectHeroBannerSearch, 100);
+    })();
     // Initialize
     initColorTheme();
     refreshAllUI();
