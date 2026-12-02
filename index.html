@@ -15317,6 +15317,248 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         setupMainSearchFirstLetter();
       }, 100);
     })();
+    // ================= VISUAL POSTER DROPDOWN SEARCH FOR HERO BANNER & MAIN SEARCH =================
+    (function () {
+      function esc(str) {
+        if (typeof escapeHtml === "function") return escapeHtml(str ?? "");
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function matchesByFirstLetter(titleText, rawQuery) {
+        const q = String(rawQuery || "").trim().toLowerCase();
+        if (!q) return true;
+        const title = String(titleText || "").trim().toLowerCase();
+        if (!title) return false;
+
+        if (q.length === 1) {
+          return title.startsWith(q);
+        }
+        if (title.startsWith(q)) return true;
+        const words = title.split(/[\s\-:._\[\]\(\)]+/).filter(Boolean);
+        return words.some(w => w.startsWith(q));
+      }
+
+      // 1. Featured Hero Banner Visual Poster Dropdown (Admin -> Theme & Logo)
+      function injectHeroBannerVisualSearch() {
+        const tabSettings = document.getElementById("tab-settings");
+        if (!tabSettings || document.getElementById("heroBannerVisualSearchWrap")) return;
+
+        const heroSelect = Array.from(tabSettings.querySelectorAll("select")).find(sel => {
+          const prevText = (sel.previousElementSibling?.textContent || sel.parentElement?.textContent || "").toLowerCase();
+          return prevText.includes("featured hero banner") || sel.id.toLowerCase().includes("hero");
+        });
+        if (!heroSelect) return;
+
+        const wrap = document.createElement("div");
+        wrap.id = "heroBannerVisualSearchWrap";
+        wrap.className = "mb-2 relative";
+        wrap.innerHTML = `
+          <div class="relative">
+            <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+            <input type="text" id="heroBannerSearchInput" autocomplete="off"
+              placeholder="First letter ya naam likhein (e.g. S, I, Shelter)..."
+              class="w-full bg-[#0e0e14] border border-gray-700 focus:border-red-500 rounded-lg pl-8 pr-8 py-2 text-xs text-white outline-none transition">
+            <button type="button" id="clearHeroBannerSearchBtn" title="Clear"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs cursor-pointer">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div id="heroBannerVisualDropdown"
+            class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 bg-[#12121a] border border-gray-700 rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-gray-800/80">
+          </div>
+        `;
+
+        heroSelect.parentNode.insertBefore(wrap, heroSelect);
+
+        const searchInput = document.getElementById("heroBannerSearchInput");
+        const clearBtn = document.getElementById("clearHeroBannerSearchBtn");
+        const dropdown = document.getElementById("heroBannerVisualDropdown");
+
+        window.pickHeroBannerMovie = function (movieId) {
+          if (!heroSelect) return;
+          // Ensure option exists in native <select> and select it
+          if (!Array.from(heroSelect.options).some(o => o.value === movieId)) {
+            const m = (appData.movies || []).find(item => item.id === movieId);
+            if (m) {
+              const opt = document.createElement("option");
+              opt.value = m.id;
+              opt.textContent = `${m.title || "Untitled"} (${(m.types || [])[0] || m.type || "Movie"})`;
+              heroSelect.appendChild(opt);
+            }
+          }
+          heroSelect.value = movieId;
+          heroSelect.dispatchEvent(new Event("change", { bubbles: true }));
+          dropdown.classList.add("hidden");
+
+          const selectedMovie = (appData.movies || []).find(item => item.id === movieId);
+          if (selectedMovie) {
+            searchInput.value = selectedMovie.title || "";
+            clearBtn.classList.remove("hidden");
+          }
+        };
+
+        function renderHeroVisualList() {
+          const q = searchInput.value.trim();
+          clearBtn.classList.toggle("hidden", !q);
+
+          const movies = Array.isArray(appData.movies) ? appData.movies : [];
+          const matched = q
+            ? movies.filter(m => matchesByFirstLetter(m.title || "", q))
+            : movies.slice(0, 15);
+
+          const headerLabel = q
+            ? `"${esc(q.toUpperCase())}" SE SHURU HONE WALE (${matched.length})`
+            : `SELECT FEATURED HERO BANNER (${movies.length})`;
+
+          if (matched.length === 0) {
+            dropdown.innerHTML = `
+              <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400 bg-[#0d0d13]">
+                ${headerLabel}
+              </div>
+              <div class="p-3 text-xs text-gray-400 text-center">
+                "${esc(q)}" se shuru hone wala koi content nahi mila.
+              </div>
+            `;
+          } else {
+            dropdown.innerHTML =
+              `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400 bg-[#0d0d13] sticky top-0 z-10">
+                ${headerLabel}
+              </div>` +
+              matched.map(m => {
+                const cats = Array.isArray(m.categories) ? m.categories : (m.category ? [m.category] : []);
+                const types = Array.isArray(m.types) ? m.types : (m.type ? [m.type] : []);
+                const isSelected = heroSelect.value === m.id;
+                return `
+                  <button type="button" onclick="pickHeroBannerMovie('${esc(m.id)}')"
+                    class="w-full text-left px-3 py-2 hover:bg-gray-800/90 ${isSelected ? "bg-red-600/15" : ""} flex items-center gap-2.5 cursor-pointer transition">
+                    <img src="${esc(m.poster || m.backdrop)}" onerror="this.src='https://via.placeholder.com/40x56/14141c/ffffff?text=Img'"
+                      class="w-8 h-11 object-cover rounded bg-gray-900 flex-shrink-0" />
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-bold text-white truncate">${esc(m.title || "Untitled")}</div>
+                      <div class="text-[10px] text-gray-400 truncate">${esc([m.year, types[0], cats.join(", ")].filter(Boolean).join(" • "))}</div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                      ${m.rating ? `<span class="text-[10px] font-bold text-yellow-400">★ ${esc(m.rating)}</span>` : ""}
+                      ${isSelected ? `<span class="text-[10px] bg-red-600 text-white px-1.5 py-0.5 rounded font-bold">Selected</span>` : ""}
+                    </div>
+                  </button>
+                `;
+              }).join("");
+          }
+
+          dropdown.classList.remove("hidden");
+        }
+
+        searchInput.addEventListener("input", renderHeroVisualList);
+        searchInput.addEventListener("focus", renderHeroVisualList);
+
+        clearBtn.addEventListener("click", () => {
+          searchInput.value = "";
+          clearBtn.classList.add("hidden");
+          renderHeroVisualList();
+          searchInput.focus();
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!wrap.contains(e.target)) {
+            dropdown.classList.add("hidden");
+          }
+        });
+      }
+
+      // 2. Main Interface Normal Search Bar (#searchInput) — Instant First-Letter Visual Dropdown
+      function setupMainSearchFirstLetter() {
+        const mainInput = document.getElementById("searchInput");
+        if (!mainInput || mainInput.dataset.firstLetterBound === "1") return;
+        mainInput.dataset.firstLetterBound = "1";
+
+        const parentBox = mainInput.parentElement;
+        if (!parentBox) return;
+
+        let dropdown = document.getElementById("mainSearchInstantDropdown");
+        if (!dropdown) {
+          dropdown = document.createElement("div");
+          dropdown.id = "mainSearchInstantDropdown";
+          dropdown.className = "hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[6.6rem] sm:top-full sm:mt-2 z-50 sm:w-80 md:w-96 bg-[#12121a] border border-gray-700 rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-gray-800/80";
+          parentBox.appendChild(dropdown);
+        }
+
+        function renderMainInstantMatches() {
+          const q = mainInput.value.trim();
+          if (!q) {
+            dropdown.classList.add("hidden");
+            dropdown.innerHTML = "";
+            return;
+          }
+
+          const visibleMovies = (Array.isArray(appData.movies) ? appData.movies : []).filter(m => !m.hidden);
+          const matched = visibleMovies.filter(m => matchesByFirstLetter(m.title || "", q));
+
+          if (matched.length === 0) {
+            dropdown.innerHTML = `<div class="p-3 text-xs text-gray-400 text-center">"${esc(q)}" se shuru hone wala koi content nahi mila.</div>`;
+          } else {
+            dropdown.innerHTML =
+              `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400 bg-[#0d0d13] sticky top-0">
+                "${esc(q.toUpperCase())}" se shuru hone wale (${matched.length})
+              </div>` +
+              matched.map(m => {
+                const cats = Array.isArray(m.categories) ? m.categories : (m.category ? [m.category] : []);
+                const types = Array.isArray(m.types) ? m.types : (m.type ? [m.type] : []);
+                return `
+                  <button type="button" onclick="document.getElementById('mainSearchInstantDropdown').classList.add('hidden'); openPlayerModal('${esc(m.id)}');"
+                    class="w-full text-left px-3 py-2 hover:bg-gray-800/90 flex items-center gap-2.5 cursor-pointer transition">
+                    <img src="${esc(m.poster || m.backdrop)}" onerror="this.src='https://via.placeholder.com/40x56/14141c/ffffff?text=Img'"
+                      class="w-8 h-11 object-cover rounded bg-gray-900 flex-shrink-0" />
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-bold text-white truncate">${esc(m.title || "Untitled")}</div>
+                      <div class="text-[10px] text-gray-400 truncate">${esc([m.year, types[0], cats.join(", ")].filter(Boolean).join(" • "))}</div>
+                    </div>
+                    ${m.rating ? `<span class="text-[10px] font-bold text-yellow-400 flex-shrink-0">★ ${esc(m.rating)}</span>` : ""}
+                  </button>
+                `;
+              }).join("");
+          }
+
+          dropdown.classList.remove("hidden");
+        }
+
+        mainInput.addEventListener("input", renderMainInstantMatches);
+        mainInput.addEventListener("focus", renderMainInstantMatches);
+
+        document.addEventListener("click", function (e) {
+          if (!parentBox.contains(e.target) && !dropdown.contains(e.target)) {
+            dropdown.classList.add("hidden");
+          }
+        });
+      }
+
+      if (typeof openAdminModal === "function") {
+        const origOpen = openAdminModal;
+        openAdminModal = function () {
+          const res = origOpen.apply(this, arguments);
+          setTimeout(injectHeroBannerVisualSearch, 30);
+          return res;
+        };
+      }
+
+      if (typeof switchAdminTab === "function") {
+        const origSwitch = switchAdminTab;
+        switchAdminTab = function (tabName) {
+          const res = origSwitch.apply(this, arguments);
+          if (tabName === "settings") setTimeout(injectHeroBannerVisualSearch, 20);
+          return res;
+        };
+      }
+
+      setTimeout(() => {
+        injectHeroBannerVisualSearch();
+        setupMainSearchFirstLetter();
+      }, 100);
+    })();
     // Initialize
     initColorTheme();
     refreshAllUI();
