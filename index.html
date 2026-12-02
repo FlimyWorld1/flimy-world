@@ -15073,6 +15073,42 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
 
       injectSmartLinkUpdaterUI();
     })();
+    // ================= CONSTANT SLOW SPEED FOR TOP MARQUEE SLIDER =================
+    (function () {
+      const PIXELS_PER_SECOND = 35; // Jitna kam number, utna slow (e.g., 25 = aur slow, 45 = thoda fast)
+
+      function syncConstantMarqueeSpeed() {
+        const tracks = document.querySelectorAll(".marquee-track");
+        tracks.forEach(track => {
+          const halfWidth = track.scrollWidth / 2;
+          if (halfWidth > 0) {
+            const durationSec = Math.max(15, (halfWidth / PIXELS_PER_SECOND)).toFixed(2);
+            track.style.animation = `smoothMarquee ${durationSec}s linear infinite`;
+          }
+        });
+      }
+
+      if (typeof refreshAllUI === "function") {
+        const origRefresh = refreshAllUI;
+        refreshAllUI = function () {
+          const res = origRefresh.apply(this, arguments);
+          setTimeout(syncConstantMarqueeSpeed, 50);
+          return res;
+        };
+      }
+
+      if (typeof renderContent === "function") {
+        const origRender = renderContent;
+        renderContent = function () {
+          const res = origRender.apply(this, arguments);
+          setTimeout(syncConstantMarqueeSpeed, 50);
+          return res;
+        };
+      }
+
+      window.addEventListener("resize", syncConstantMarqueeSpeed);
+      setTimeout(syncConstantMarqueeSpeed, 150);
+    })();
     // Initialize
     initColorTheme();
     refreshAllUI();
