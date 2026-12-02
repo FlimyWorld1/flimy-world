@@ -15109,13 +15109,39 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
       window.addEventListener("resize", syncConstantMarqueeSpeed);
       setTimeout(syncConstantMarqueeSpeed, 150);
     })();
-    // ================= SEARCHABLE FEATURED HERO BANNER IN THEME & LOGO =================
+    // ================= FIRST-LETTER SEARCH FOR HERO BANNER & MAIN INTERFACE SEARCH =================
     (function () {
+      function esc(str) {
+        if (typeof escapeHtml === "function") return escapeHtml(str ?? "");
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // Helper: First-letter / prefix matching on movie title (or any word start if 2+ letters)
+      function matchesByFirstLetter(titleText, rawQuery) {
+        const q = String(rawQuery || "").trim().toLowerCase();
+        if (!q) return true;
+        const title = String(titleText || "").trim().toLowerCase();
+        if (!title) return false;
+
+        // 1 letter typed: match strictly titles starting with that first letter
+        if (q.length === 1) {
+          return title.startsWith(q);
+        }
+        // 2+ letters typed: match titles starting with query OR any word starting with query
+        if (title.startsWith(q)) return true;
+        const words = title.split(/[\s\-:._\[\]\(\)]+/).filter(Boolean);
+        return words.some(w => w.startsWith(q));
+      }
+
+      // 1. Featured Hero Banner Search (Admin -> Theme & Logo)
       function injectHeroBannerSearch() {
         const tabSettings = document.getElementById("tab-settings");
         if (!tabSettings || document.getElementById("heroBannerSearchInput")) return;
 
-        // Find the Featured Hero Banner <select> inside Theme & Logo tab
         const heroSelect = Array.from(tabSettings.querySelectorAll("select")).find(sel => {
           const prevText = (sel.previousElementSibling?.textContent || sel.parentElement?.textContent || "").toLowerCase();
           return prevText.includes("featured hero banner") || sel.id.toLowerCase().includes("hero");
@@ -15127,7 +15153,7 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         wrap.innerHTML = `
           <div class="relative">
             <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-            <input type="text" id="heroBannerSearchInput" placeholder="Search movie / series for Hero Banner..."
+            <input type="text" id="heroBannerSearchInput" placeholder="First letter ya naam likhein (e.g. S, I, Iron)..."
               class="w-full bg-[#0e0e14] border border-gray-700 focus:border-red-500 rounded-lg pl-8 pr-8 py-2 text-xs text-white outline-none transition">
             <button type="button" id="clearHeroBannerSearchBtn" title="Clear search"
               class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs cursor-pointer">
@@ -15156,13 +15182,13 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
 
         function filterHeroOptions() {
           if (allOptionsCache.length === 0) captureOriginalOptions();
-          const q = searchInput.value.trim().toLowerCase();
+          const q = searchInput.value.trim();
           const currentSelected = heroSelect.value;
 
           clearBtn.classList.toggle("hidden", !q);
 
           const filtered = q
-            ? allOptionsCache.filter(o => o.text.toLowerCase().includes(q) || o.value === "none")
+            ? allOptionsCache.filter(o => o.value === "none" || matchesByFirstLetter(o.text, q))
             : allOptionsCache;
 
           heroSelect.innerHTML = filtered.map(o =>
@@ -15172,7 +15198,6 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
           if (filtered.some(o => o.value === currentSelected)) {
             heroSelect.value = currentSelected;
           } else if (filtered.length > 0) {
-            // Auto-select first matching movie when searching
             const firstMovie = filtered.find(o => o.value !== "none") || filtered[0];
             heroSelect.value = firstMovie.value;
           }
@@ -15193,7 +15218,6 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
           searchInput.focus();
         });
 
-        // Refresh cache whenever options list is repopulated dynamically
         const observer = new MutationObserver(() => {
           if (!searchInput.value.trim()) {
             captureOriginalOptions();
@@ -15202,6 +15226,72 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         observer.observe(heroSelect, { childList: true });
 
         captureOriginalOptions();
+      }
+
+      // 2. Main Interface Normal Search Bar (#searchInput) — Instant First-Letter Dropdown + Live Filter
+      function setupMainSearchFirstLetter() {
+        const mainInput = document.getElementById("searchInput");
+        if (!mainInput || mainInput.dataset.firstLetterBound === "1") return;
+        mainInput.dataset.firstLetterBound = "1";
+
+        const parentBox = mainInput.parentElement;
+        if (!parentBox) return;
+
+        let dropdown = document.getElementById("mainSearchInstantDropdown");
+        if (!dropdown) {
+          dropdown = document.createElement("div");
+          dropdown.id = "mainSearchInstantDropdown";
+          dropdown.className = "hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[6.6rem] sm:top-full sm:mt-2 z-50 sm:w-80 md:w-96 bg-[#12121a] border border-gray-700 rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-gray-800/80";
+          parentBox.appendChild(dropdown);
+        }
+
+        function renderMainInstantMatches() {
+          const q = mainInput.value.trim();
+          if (!q) {
+            dropdown.classList.add("hidden");
+            dropdown.innerHTML = "";
+            return;
+          }
+
+          const visibleMovies = (Array.isArray(appData.movies) ? appData.movies : []).filter(m => !m.hidden);
+          const matched = visibleMovies.filter(m => matchesByFirstLetter(m.title || "", q));
+
+          if (matched.length === 0) {
+            dropdown.innerHTML = `<div class="p-3 text-xs text-gray-400 text-center">"${esc(q)}" se shuru hone wala koi content nahi mila.</div>`;
+          } else {
+            dropdown.innerHTML =
+              `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400 bg-[#0d0d13] sticky top-0">
+                "${esc(q.toUpperCase())}" se shuru hone wale (${matched.length})
+              </div>` +
+              matched.map(m => {
+                const cats = Array.isArray(m.categories) ? m.categories : (m.category ? [m.category] : []);
+                const types = Array.isArray(m.types) ? m.types : (m.type ? [m.type] : []);
+                return `
+                  <button type="button" onclick="document.getElementById('mainSearchInstantDropdown').classList.add('hidden'); openPlayerModal('${esc(m.id)}');"
+                    class="w-full text-left px-3 py-2 hover:bg-gray-800/90 flex items-center gap-2.5 cursor-pointer transition">
+                    <img src="${esc(m.poster || m.backdrop)}" onerror="this.src='https://via.placeholder.com/40x56/14141c/ffffff?text=Img'"
+                      class="w-8 h-11 object-cover rounded bg-gray-900 flex-shrink-0" />
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-bold text-white truncate">${esc(m.title || "Untitled")}</div>
+                      <div class="text-[10px] text-gray-400 truncate">${esc([m.year, types[0], cats.join(", ")].filter(Boolean).join(" • "))}</div>
+                    </div>
+                    ${m.rating ? `<span class="text-[10px] font-bold text-yellow-400 flex-shrink-0">★ ${esc(m.rating)}</span>` : ""}
+                  </button>
+                `;
+              }).join("");
+          }
+
+          dropdown.classList.remove("hidden");
+        }
+
+        mainInput.addEventListener("input", renderMainInstantMatches);
+        mainInput.addEventListener("focus", renderMainInstantMatches);
+
+        document.addEventListener("click", function (e) {
+          if (!parentBox.contains(e.target) && !dropdown.contains(e.target)) {
+            dropdown.classList.add("hidden");
+          }
+        });
       }
 
       if (typeof openAdminModal === "function") {
@@ -15222,7 +15312,10 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         };
       }
 
-      setTimeout(injectHeroBannerSearch, 100);
+      setTimeout(() => {
+        injectHeroBannerSearch();
+        setupMainSearchFirstLetter();
+      }, 100);
     })();
     // Initialize
     initColorTheme();
