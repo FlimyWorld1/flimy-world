@@ -15109,6 +15109,106 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
       window.addEventListener("resize", syncConstantMarqueeSpeed);
       setTimeout(syncConstantMarqueeSpeed, 150);
     })();
+    // ================= SHOW TOTAL ITEM COUNT LEFT OF "SEE ALL" =================
+    (function () {
+      function getMatchingCountForSection(secTitle) {
+        const allVisible = (Array.isArray(appData.movies) ? appData.movies : []).filter(m => !m.hidden);
+        const cleanTitle = String(secTitle || "").trim();
+        const lower = cleanTitle.toLowerCase();
+
+        if (!cleanTitle || lower === "all" || lower.includes("latest upload") || lower.includes("all content")) {
+          return allVisible.length;
+        }
+        if (lower.includes("top imdb")) {
+          if (Array.isArray(appData.topImdbIds) && appData.topImdbIds.length > 0) {
+            const idSet = new Set(appData.topImdbIds);
+            return allVisible.filter(m => idSet.has(m.id)).length;
+          }
+          return allVisible.filter(m => parseFloat(m.rating) >= 7.5).length;
+        }
+
+        // Match against categories, types, or customTags
+        return allVisible.filter(m => {
+          const cats = Array.isArray(m.categories) ? m.categories : (m.category ? [m.category] : []);
+          const types = Array.isArray(m.types) ? m.types : (m.type ? [m.type] : []);
+          const tags = Array.isArray(m.customTags) ? m.customTags : [];
+          const combined = [...cats, ...types, ...tags].map(x => String(x || "").trim().toLowerCase());
+          return combined.includes(lower);
+        }).length;
+      }
+
+      function injectCountsBeforeSeeAll() {
+        const sections = document.querySelectorAll("main section, #contentContainer section, #mainContent section");
+        sections.forEach(sec => {
+          const headingEl = sec.querySelector("h2, h3");
+          if (!headingEl) return;
+
+          // Find "See All" button or link inside section header
+          const headerBar = headingEl.parentElement;
+          if (!headerBar) return;
+
+          const seeAllEl = Array.from(headerBar.querySelectorAll("button, a")).find(el =>
+            /see\s*all/i.test(el.textContent || "")
+          );
+          if (!seeAllEl) return;
+
+          const count = getMatchingCountForSection(headingEl.textContent);
+
+          // Wrap See All + Count cleanly on the right side if not already wrapped
+          let rightWrap = headerBar.querySelector(".see-all-count-wrap");
+          if (!rightWrap) {
+            rightWrap = document.createElement("div");
+            rightWrap.className = "see-all-count-wrap flex items-center gap-2 flex-shrink-0";
+            seeAllEl.parentNode.insertBefore(rightWrap, seeAllEl);
+
+            const badge = document.createElement("span");
+            badge.className = "section-total-count-badge text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full bg-gray-800/90 text-gray-300 border border-gray-700/80 whitespace-nowrap";
+            rightWrap.appendChild(badge);
+            rightWrap.appendChild(seeAllEl);
+          }
+
+          const badgeEl = rightWrap.querySelector(".section-total-count-badge");
+          if (badgeEl) {
+            badgeEl.textContent = `${count} ${count === 1 ? "Item" : "Items"}`;
+          }
+        });
+
+        // Also show count on filtered single-category / selected-button view header if present
+        const activeFilterHeading = document.querySelector("#filteredHeading, #activeSectionTitle");
+        if (activeFilterHeading) {
+          const count = getMatchingCountForSection(activeFilterHeading.textContent);
+          let fBadge = activeFilterHeading.parentElement?.querySelector(".filtered-total-count-badge");
+          if (!fBadge && activeFilterHeading.parentElement) {
+            fBadge = document.createElement("span");
+            fBadge.className = "filtered-total-count-badge ml-2 text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-600/20 text-red-300 border border-red-500/40";
+            activeFilterHeading.parentElement.appendChild(fBadge);
+          }
+          if (fBadge) {
+            fBadge.textContent = `${count} ${count === 1 ? "Item" : "Items"}`;
+          }
+        }
+      }
+
+      if (typeof renderContent === "function") {
+        const origRender = renderContent;
+        renderContent = function () {
+          const res = origRender.apply(this, arguments);
+          setTimeout(injectCountsBeforeSeeAll, 20);
+          return res;
+        };
+      }
+
+      if (typeof refreshAllUI === "function") {
+        const origRefresh = refreshAllUI;
+        refreshAllUI = function () {
+          const res = origRefresh.apply(this, arguments);
+          setTimeout(injectCountsBeforeSeeAll, 20);
+          return res;
+        };
+      }
+
+      setTimeout(injectCountsBeforeSeeAll, 80);
+    })();
     // Initialize
     initColorTheme();
     refreshAllUI();
