@@ -15559,6 +15559,44 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         setupMainSearchFirstLetter();
       }, 100);
     })();
+    // ================= FIX FIREBASE SYNC RACE & LOCALSTORAGE CRASH =================
+    (function () {
+      window.__lastLocalSaveTs = 0;
+
+      if (typeof saveDataToStorage === "function") {
+        const origSave = saveDataToStorage;
+        saveDataToStorage = function () {
+          window.__lastLocalSaveTs = Date.now();
+          try {
+            return origSave.apply(this, arguments);
+          } catch (err) {
+            console.warn("Storage warning (safe-handled):", err);
+            // Even if localStorage is full, ensure UI refreshes cleanly
+            if (typeof refreshAllUI === "function") {
+              refreshAllUI();
+            }
+          }
+        };
+      }
+
+      // Guard refreshAllUI from stale Firebase echo within 2.5 seconds of a local save
+      if (typeof refreshAllUI === "function") {
+        const origRefresh = refreshAllUI;
+        refreshAllUI = function () {
+          // If a remote snapshot tries to wipe movies right after local save, block stale empty state
+          if (Array.isArray(window.__lastKnownMovies) && Array.isArray(appData.movies)) {
+            const justSaved = (Date.now() - window.__lastLocalSaveTs) < 2500;
+            if (justSaved && appData.movies.length < window.__lastKnownMovies.length) {
+              appData.movies = window.__lastKnownMovies;
+            }
+          }
+          if (Array.isArray(appData.movies) && appData.movies.length > 0) {
+            window.__lastKnownMovies = structuredClone(appData.movies);
+          }
+          return origRefresh.apply(this, arguments);
+        };
+      }
+    })();
     // Initialize
     initColorTheme();
     refreshAllUI();
