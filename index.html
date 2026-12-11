@@ -13975,103 +13975,6 @@ https://example.com/480p`;
       };
       reader.readAsText(file);
     }
-// ================= SIMPLE HIDE / UNHIDE CONTENT BUTTON =================
-    (function () {
-      function withPublicOnly(fn) {
-        return function (...args) {
-          const allMovies = appData.movies;
-          appData.movies = (allMovies || []).filter(m => !m.hidden);
-          try {
-            return fn.apply(this, args);
-          } finally {
-            appData.movies = allMovies;
-          }
-        };
-      }
-
-      if (typeof renderTopSlider === "function") renderTopSlider = withPublicOnly(renderTopSlider);
-      if (typeof renderHero === "function") renderHero = withPublicOnly(renderHero);
-      if (typeof renderContent === "function") renderContent = withPublicOnly(renderContent);
-      if (typeof renderMoreLikeThis === "function") renderMoreLikeThis = withPublicOnly(renderMoreLikeThis);
-
-      if (typeof openPlayerModal === "function") {
-        const origOpenPlayerModal = openPlayerModal;
-        openPlayerModal = function (id, ...rest) {
-          const target = (appData.movies || []).find(m => m.id === id);
-          if (target && target.hidden && !isAdminUnlocked) return;
-          return origOpenPlayerModal.call(this, id, ...rest);
-        };
-      }
-
-      if (typeof saveMovie === "function") {
-        const origSaveMovie = saveMovie;
-        saveMovie = function (e) {
-          const editId = document.getElementById("editMovieId")?.value;
-          const prev = editId ? (appData.movies || []).find(m => m.id === editId) : null;
-          const wasHidden = prev ? Boolean(prev.hidden) : false;
-          const res = origSaveMovie.call(this, e);
-          if (editId && wasHidden) {
-            const updated = (appData.movies || []).find(m => m.id === editId);
-            if (updated) {
-              updated.hidden = true;
-              saveDataToStorage();
-            }
-          }
-          return res;
-        };
-      }
-
-      window.toggleContentHide = function (id) {
-        const m = (appData.movies || []).find(item => item.id === id);
-        if (!m) return;
-        m.hidden = !m.hidden;
-        saveDataToStorage();
-      };
-
-      if (typeof renderAdminMovies === "function") {
-        const origRenderAdminMovies = renderAdminMovies;
-        renderAdminMovies = function () {
-          origRenderAdminMovies.apply(this, arguments);
-          const list = document.getElementById("adminMovieList");
-          if (!list) return;
-
-          Array.from(list.children).forEach(card => {
-            const editBtn = card.querySelector('[data-action="edit"]');
-            if (!editBtn) return;
-            const id = editBtn.getAttribute("data-id");
-            const movie = (appData.movies || []).find(m => m.id === id);
-            if (!movie) return;
-
-            const isHidden = Boolean(movie.hidden);
-            if (isHidden) {
-              card.style.borderColor = "#f59e0b";
-              card.style.opacity = "0.85";
-              const titleEl = card.querySelector("h4");
-              if (titleEl && !titleEl.querySelector(".hidden-pill-badge")) {
-                titleEl.insertAdjacentHTML("beforeend", ' <span class="hidden-pill-badge bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase ml-1">Hidden</span>');
-              }
-            }
-
-            if (!card.querySelector('[data-action="toggle-hide"]')) {
-              const btn = document.createElement("button");
-              btn.type = "button";
-              btn.setAttribute("data-action", "toggle-hide");
-              btn.setAttribute("data-id", id);
-              btn.title = isHidden ? "Unhide (Public ko dikhayein)" : "Hide (Public se chhupayein)";
-              btn.className = isHidden
-                ? "bg-yellow-500 text-black hover:bg-yellow-400 w-8 h-8 rounded-lg flex items-center justify-center text-xs cursor-pointer font-bold"
-                : "bg-gray-800 text-gray-300 hover:bg-yellow-500/20 hover:text-yellow-400 w-8 h-8 rounded-lg flex items-center justify-center text-xs cursor-pointer";
-              btn.innerHTML = `<i class="fa-solid ${isHidden ? "fa-eye-slash" : "fa-eye"} pointer-events-none"></i>`;
-              btn.onclick = function (e) {
-                e.stopPropagation();
-                window.toggleContentHide(id);
-              };
-              editBtn.parentElement.insertBefore(btn, editBtn);
-            }
-          });
-        };
-      }
-    })();
     // ================= EYEBALL HIDE/UNHIDE ON CARDS + ADMIN VISIBILITY + HIDDEN TAB =================
     (function () {
       function forPublicViewersOnly(fn) {
@@ -15559,42 +15462,137 @@ https://hubcloud.mov/drive/jjhghjbtjnvwjpg" class="w-full bg-[#0e0e14] border bo
         setupMainSearchFirstLetter();
       }, 100);
     })();
-    // ================= FIX FIREBASE SYNC RACE & LOCALSTORAGE CRASH =================
+    // ================= PERMANENT CLOUD SYNC & ANTI-DELETE GUARD =================
     (function () {
-      window.__lastLocalSaveTs = 0;
+      const SAFE_BACKUP_KEY = "flimyWorldSafeBackupV1";
+      let explicitlyDeletedIds = new Set();
+      let isSavingNow = false;
+      let pendingSaveTimer = null;
 
-      if (typeof saveDataToStorage === "function") {
-        const origSave = saveDataToStorage;
-        saveDataToStorage = function () {
-          window.__lastLocalSaveTs = Date.now();
-          try {
-            return origSave.apply(this, arguments);
-          } catch (err) {
-            console.warn("Storage warning (safe-handled):", err);
-            // Even if localStorage is full, ensure UI refreshes cleanly
-            if (typeof refreshAllUI === "function") {
-              refreshAllUI();
-            }
-          }
+      // 1. Track ONLY intentional deletes by Admin
+      if (typeof deleteMovie === "function") {
+        const origDelete = deleteMovie;
+        deleteMovie = function (id) {
+          explicitlyDeletedIds.add(id);
+          return origDelete.apply(this, arguments);
+        };
+      }
+      if (typeof quickDeleteFromCard === "function") {
+        const origQuickDel = quickDeleteFromCard;
+        quickDeleteFromCard = function (id) {
+          explicitlyDeletedIds.add(id);
+          return origQuickDel.apply(this, arguments);
         };
       }
 
-      // Guard refreshAllUI from stale Firebase echo within 2.5 seconds of a local save
-      if (typeof refreshAllUI === "function") {
-        const origRefresh = refreshAllUI;
-        refreshAllUI = function () {
-          // If a remote snapshot tries to wipe movies right after local save, block stale empty state
-          if (Array.isArray(window.__lastKnownMovies) && Array.isArray(appData.movies)) {
-            const justSaved = (Date.now() - window.__lastLocalSaveTs) < 2500;
-            if (justSaved && appData.movies.length < window.__lastKnownMovies.length) {
-              appData.movies = window.__lastKnownMovies;
+      // 2. Keep a rolling local backup of the largest valid movies list
+      function updateSafeBackup(moviesList) {
+        if (!Array.isArray(moviesList) || moviesList.length === 0) return;
+        try {
+          const prevRaw = localStorage.getItem(SAFE_BACKUP_KEY);
+          const prev = prevRaw ? JSON.parse(prevRaw) : [];
+          if (moviesList.length >= prev.length || explicitlyDeletedIds.size > 0) {
+            localStorage.setItem(SAFE_BACKUP_KEY, JSON.stringify(moviesList));
+          }
+        } catch (e) {}
+      }
+
+      function getSafeBackup() {
+        try {
+          const raw = localStorage.getItem(SAFE_BACKUP_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      // 3. Debounced, non-destructive Cloud Sync (prevents race overwrites)
+      window.syncDataToCloud = async function () {
+        if (!FIREBASE_DB_URL || !isAdminUnlocked) return;
+        if (pendingSaveTimer) clearTimeout(pendingSaveTimer);
+
+        pendingSaveTimer = setTimeout(async () => {
+          if (isSavingNow) return;
+          isSavingNow = true;
+          try {
+            const checkRes = await fetch(`${FIREBASE_DB_URL}/flimyWorldData/movies.json?t=${Date.now()}`);
+            if (checkRes.ok) {
+              const remoteMovies = await checkRes.json();
+              if (Array.isArray(remoteMovies) && remoteMovies.length > 0) {
+                const localMap = new Map((appData.movies || []).map(m => [m.id, m]));
+                remoteMovies.forEach(rm => {
+                  if (rm && rm.id && !localMap.has(rm.id) && !explicitlyDeletedIds.has(rm.id)) {
+                    appData.movies.push(rm);
+                  }
+                });
+              }
             }
+
+            updateSafeBackup(appData.movies);
+
+            await fetch(`${FIREBASE_DB_URL}/flimyWorldData.json`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(appData)
+            });
+            explicitlyDeletedIds.clear();
+          } catch (err) {
+            console.error("Safe cloud sync error:", err);
+          } finally {
+            isSavingNow = false;
           }
-          if (Array.isArray(appData.movies) && appData.movies.length > 0) {
-            window.__lastKnownMovies = structuredClone(appData.movies);
+        }, 600);
+      };
+
+      // 4. Safe Cloud Loader: merges cloud + local data instead of wiping newer local items
+      window.loadLiveCloudData = async function () {
+        if (!FIREBASE_DB_URL) return;
+        try {
+          const res = await fetch(`${FIREBASE_DB_URL}/flimyWorldData.json?t=${Date.now()}`);
+          if (!res.ok) return;
+          const cloudData = await res.json();
+
+          const localMovies = Array.isArray(appData.movies) ? appData.movies : [];
+          const backupMovies = getSafeBackup();
+
+          if (cloudData && Array.isArray(cloudData.movies)) {
+            const mergedMap = new Map();
+            cloudData.movies.forEach(m => {
+              if (m && m.id && !explicitlyDeletedIds.has(m.id)) mergedMap.set(m.id, m);
+            });
+            [...backupMovies, ...localMovies].forEach(m => {
+              if (m && m.id && !mergedMap.has(m.id) && !explicitlyDeletedIds.has(m.id)) {
+                mergedMap.set(m.id, m);
+              }
+            });
+
+            const mergedMovies = Array.from(mergedMap.values());
+            appData = {
+              ...appData,
+              ...cloudData,
+              movies: mergedMovies
+            };
+            normalizeAppData();
+            updateSafeBackup(appData.movies);
+            try {
+              localStorage.setItem("flimyWorldDataV4", JSON.stringify(appData));
+            } catch (e) {}
+            refreshAllUI();
+
+            if (isAdminUnlocked && mergedMovies.length > cloudData.movies.length) {
+              syncDataToCloud();
+            }
+          } else if (isAdminUnlocked && localMovies.length > 0) {
+            await syncDataToCloud();
           }
-          return origRefresh.apply(this, arguments);
-        };
+        } catch (err) {
+          console.warn("Using local/backup data:", err);
+        }
+      };
+
+      if (Array.isArray(appData?.movies) && appData.movies.length > 0) {
+        updateSafeBackup(appData.movies);
       }
     })();
     // Initialize
